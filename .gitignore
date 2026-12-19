@@ -1,0 +1,5 @@
+.DS_Store
+
+# used only for tests on this computer
+lib/
+dev.html

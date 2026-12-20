@@ -10,6 +10,7 @@ export function rng(s) {
 export const store = {
   get(k, d) { try { const v = localStorage.getItem('rainline.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('rainline.' + k, JSON.stringify(v)); } catch { /* private window: just don't remember */ } },
+  get ok() { try { localStorage.setItem('rainline.try', '1'); localStorage.removeItem('rainline.try'); return true; } catch { return false; } }, // false when the browser refuses to keep anything
 };
 // The neon colours. Index order matches neon() in the shaders.
 export const NEON = [[.10, .80, 1], [1, .10, .55], [1, .50, .08], [1, .035, .10], [.48, .18, 1], [.12, 1, .46], [.78, .90, 1], [1, .34, .58]];

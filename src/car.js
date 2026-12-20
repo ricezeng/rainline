@@ -6,7 +6,7 @@ const bytes = s => { const b = atob(s), a = new Uint8Array(b.length); for (let i
 const V3 = p => new THREE.Vector3(p[0], p[2], -p[1]); // Blender axes to game axes
 const LOAD = { riptide: () => import('../cars/riptide.js'), moth: () => import('../cars/moth.js'), anvil: () => import('../cars/anvil.js'), static: () => import('../cars/static.js'), sedan: () => import('../cars/sedan.js'), hatch: () => import('../cars/hatch.js'), van: () => import('../cars/van.js') };
 const cache = {};
-export const loadCar = n => cache[n] ||= LOAD[n]().then(m => unpack(m.default));
+export const loadCar = n => cache[n] ||= LOAD[n]().then(m => unpack(m.default)).catch(e => { delete cache[n]; throw e; }); // so a lost connection can be tried again
 function unpack(j) {
   const parts = {};
   for (const [k, p] of Object.entries(j.parts)) {
@@ -29,7 +29,8 @@ function frameCut(P, B, T) {
 }
 
 const CAR_FS = /* glsl */`
-uniform samplerCube uEnv; uniform vec3 uPaint, uPaint2, uAccent; uniform vec4 uLamps; uniform float uInside; uniform vec3 uTop, uEye, uMir[3]; // uLamps: lights on, brake, blink left, blink right
+uniform samplerCube uEnv; uniform vec3 uPaint, uPaint2, uAccent; uniform vec4 uLamps, uFlip; // uFlip: the colour special paints turn to at their edges, and how metallic the paint is
+ uniform float uInside; uniform vec3 uTop, uEye, uMir[3]; // uLamps: lights on, brake, blink left, blink right
 varying vec3 vW, vN, vL; varying float vA; flat varying float vM;
 #ifndef INST
 varying float vCut;
@@ -49,7 +50,11 @@ void main() {
     vec3 paint = uPaint, paint2 = uPaint2, accent = uAccent; vec4 lamps = uLamps;
   #endif
   vec3 alb = vec3(.03), em = vec3(0.); float gloss = 0., lod = 3., metal = 0., coat = 0.;
-  if (m == 0) { alb = paint; coat = 1.; metal = .55; } else if (m == 1) { alb = paint2; coat = 1.; metal = .4; }
+  if (m == 0) { alb = paint; coat = 1.; metal = .55;
+    #ifndef INST
+      metal = uFlip.a; alb = mix(uFlip.rgb, paint, smoothstep(.12, .78, abs(dot(n, rd))));
+    #endif
+  } else if (m == 1) { alb = paint2; coat = 1.; metal = .4; }
   else if (m == 2) { alb = vec3(.020, .021, .024); gloss = .5; lod = 3.; }
   else if (m == 3) { vec2 w = abs(n.y) > .5 ? vL.xz : vL.zy; w *= 62.; float fd = smoothstep(7., 2., dist); float k = mod(floor(w.x) + floor(w.y), 2.); alb = vec3(.022) * mix(1., .55 + .9 * k, fd); coat = .8; }
   else if (m == 4) { alb = vec3(.017); gloss = .22 * uWet; lod = 4.; }
@@ -87,7 +92,7 @@ void main() {
   if (gloss > 0.) { float F = .05 + .95 * pow(1. - c, 5.); col += env(R, lod) * min(gloss * (gloss > 1. ? .05 : F), .95) * 1.4 * (gloss > 1. ? 1. : occ); }
   gl_FragColor = vec4(fog(col + em, vW), 0.);
 }`;
-const uniformsFor = () => ({ uEnv: U.uEnv, uPaint: { value: new THREE.Vector3(.6, .03, .03) }, uPaint2: { value: new THREE.Vector3(.02, .02, .025) }, uAccent: { value: new THREE.Vector3(.1, .8, 1) }, uLamps: { value: new THREE.Vector4(1, 0, 0, 0) }, uInside: { value: 0 }, uTop: { value: new THREE.Vector3(0, 9, 0) }, uEye: { value: new THREE.Vector3(0, 1, 0) }, uMir: { value: [0, 1, 2].map(() => new THREE.Vector3(0, 1, 1)) } });
+const uniformsFor = () => ({ uEnv: U.uEnv, uPaint: { value: new THREE.Vector3(.6, .03, .03) }, uPaint2: { value: new THREE.Vector3(.02, .02, .025) }, uAccent: { value: new THREE.Vector3(.1, .8, 1) }, uFlip: { value: new THREE.Vector4(.6, .03, .03, .55) }, uLamps: { value: new THREE.Vector4(1, 0, 0, 0) }, uInside: { value: 0 }, uTop: { value: new THREE.Vector3(0, 9, 0) }, uEye: { value: new THREE.Vector3(0, 1, 0) }, uMir: { value: [0, 1, 2].map(() => new THREE.Vector3(0, 1, 1)) } });
 const carMat = u => material({ uniforms: u, vs: /* glsl */`attribute float aMat, aAO, aCut; varying vec3 vW, vN, vL; varying float vA, vCut; flat varying float vM;
 void main() { vCut = aCut; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; vL = position; vA = aAO; vM = aMat; gl_Position = projectionMatrix * viewMatrix * w; }`, fs: CAR_FS });
 const flatMat = (vs, fs, o = {}) => material({ vs, fs, ...o });
@@ -134,7 +139,7 @@ export class PlayerCar {
     const lamp = (mats, s) => lampAt(P.body, mats, s); this.head = [lamp([12], 1) || new THREE.Vector3(.65, .62, M.len / 2 - .2), lamp([12], -1) || new THREE.Vector3(-.65, .62, M.len / 2 - .2)]; this.tail = [lamp([13, 14], 1) || new THREE.Vector3(.6, .7, -M.len / 2), lamp([13, 14], -1) || new THREE.Vector3(-.6, .7, -M.len / 2)];
     this.half = [(M.trackF + .26) / 2 + .02, M.len / 2 + .02]; this.ready = true; this.eye = V3(M.eye); { let z = 9; for (let i = 0; i < P.body.n; i++) { const c = P.cut[i]; if (c > 0 && c < .03 && Math.abs(P.body.pos[i * 3] - this.eye.x) < .10) z = Math.min(z, P.body.pos[i * 3 + 2]); } if (z < 9) this.eye.z = Math.min(this.eye.z, z - .37); const s = [0, 1, 2].map(() => [0, 0, 0, 0]); for (let i = 0; i < P.body.n; i++) if (P.body.mat[i] === 8) { const x = P.body.pos[i * 3], q = s[Math.abs(x) < .45 ? 0 : x < 0 ? 1 : 2]; q[0] += x; q[1] += P.body.pos[i * 3 + 1]; q[2] += P.body.pos[i * 3 + 2]; q[3]++; } s.forEach((q, k) => q[3] && this.u.uMir.value[k].set(q[0] / q[3], q[1] / q[3], q[2] / q[3])); this.u.uEye.value.copy(this.eye); } this.drawGauge({ kmh: 0, rpm: 0, gear: 1 });
   }
-  color(paint, paint2, accent) { this.u.uPaint.value.set(...paint); this.u.uPaint2.value.set(...paint2); this.u.uAccent.value.set(...accent); }
+  color(paint, paint2, accent, { flip = paint, metal = .55 } = {}) { this.u.uPaint.value.set(...paint); this.u.uFlip.value.set(...flip, metal); this.u.uPaint2.value.set(...paint2); this.u.uAccent.value.set(...accent); }
   // s: { x, y, z, yaw, pitch, roll, bodyPitch, bodyRoll, heave, steer, spinF, spinR, brake, lights, hand }
   update(s, dt, inside) {
     if (!this.ready) return; const R = this.root, B = this.body; R.position.set(s.x, s.y, s.z); R.rotation.set(0, 0, 0); R.rotation.order = 'YXZ'; R.rotation.y = s.yaw; R.rotation.x = -s.pitch; R.rotation.z = s.roll; B.position.y = s.heave; B.rotation.set(s.bodyPitch, 0, s.bodyRoll);
@@ -157,10 +162,11 @@ export class PlayerCar {
 }
 
 // ---------------------------------------------------------------- traffic: one instanced model per kind, wheels included
-export async function trafficModel(name) {
+// skip: materials to leave out, such as the cabin of a car whose windows are black
+export async function trafficModel(name, skip = []) {
   const d = await loadCar(name), M = d.meta, P = d.parts, list = [[P.body, null, 0, 1], [P.glass, null, 0, 1]]; for (const [k, f] of [['wheelF', 1], ['wheelR', 0]]) for (const s of [1, -1]) list.push([P[k], [s * (f ? M.trackF : M.trackR) / 2, f ? M.rF : M.rR, f ? M.wb / 2 : -M.wb / 2], f ? 1 : 2, s]);
   const n = list.reduce((s, l) => s + l[0].n, 0), pos = new Float32Array(n * 3), nor = new Int16Array(n * 3), ao = new Uint8Array(n), mat = new Uint8Array(n), hub = new Float32Array(n * 4), idx = []; let o = 0;
-  for (const [p, h, kind, s] of list) { for (let i = 0; i < p.n; i++) { for (let k = 0; k < 3; k++) { const f = k === 1 ? 1 : s; pos[(o + i) * 3 + k] = p.pos[i * 3 + k] * f; nor[(o + i) * 3 + k] = p.nor[i * 3 + k] * f; } ao[o + i] = p.ao[i]; mat[o + i] = p.mat[i]; if (h) hub.set([...h, kind], (o + i) * 4); } for (const i of p.idx) idx.push(i + o); o += p.n; }
+  for (const [p, h, kind, s] of list) { for (let i = 0; i < p.n; i++) { for (let k = 0; k < 3; k++) { const f = k === 1 ? 1 : s; pos[(o + i) * 3 + k] = p.pos[i * 3 + k] * f; nor[(o + i) * 3 + k] = p.nor[i * 3 + k] * f; } ao[o + i] = p.ao[i]; mat[o + i] = p.mat[i]; if (h) hub.set([...h, kind], (o + i) * 4); } for (let i = 0; i < p.idx.length; i += 3) if (!skip.includes(p.mat[p.idx[i]])) idx.push(p.idx[i] + o, p.idx[i + 1] + o, p.idx[i + 2] + o); o += p.n; }
   const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); g.setAttribute('aAO', new THREE.BufferAttribute(ao, 1, true)); g.setAttribute('aMat', new THREE.BufferAttribute(mat, 1)); g.setAttribute('aHub', new THREE.BufferAttribute(hub, 4)); g.setIndex(idx); g.tris = idx.length / 3;
   return { g, meta: M, head: lampAt(P.body, [12], 1) || new THREE.Vector3(.6, .65, M.len / 2 - .1), tail: lampAt(P.body, [13, 14], 1) || new THREE.Vector3(.6, .8, -M.len / 2) };
 }
@@ -169,5 +175,9 @@ vec3 turn(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x +
 void main() { // iA place + turn, iB paint + brake, iC wheel angle, steer, indicator, dip
   vec3 p = position, n = normal; if (aHub.w > .5) { float a = iC.x, c = cos(a), s = sin(a); p = vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); n = vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z); if (aHub.w < 1.5) { p = turn(p, iC.y); n = turn(n, iC.y); } p += aHub.xyz; } else p.y -= p.z * iC.w;
   vL = p; vW = turn(p, iA.w) + iA.xyz; vN = turn(n, iA.w); vA = aAO; vM = aMat; vP = iB; vQ = iC; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }`;
+// the player's best lap: the same model as light only, brightest round its edges
+const GHOST_VS = /* glsl */`attribute vec4 aHub; varying vec3 vW, vN; void main() { vec3 p = position + step(.5, aHub.w) * aHub.xyz; vec4 w = modelMatrix * vec4(p, 1.); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
+export const ghostMats = () => { const hide = material({ transparent: true, depthWrite: true, vs: GHOST_VS, fs: 'void main() { gl_FragColor = vec4(0.); }' }); hide.colorWrite = false; // first only the depth, so the far side does not shine through
+  return [hide, material({ add: true, transparent: true, uniforms: { uC: { value: new THREE.Vector3(.1, .8, 1) }, uA: { value: 1 } }, vs: GHOST_VS, fs: /* glsl */`uniform vec3 uC; uniform float uA; varying vec3 vW, vN; void main() { vec3 rd = normalize(vW - uCam); float e = 1. - abs(dot(normalize(vN), rd)), a = .05 + 1.15 * pow(e, 2.2) + .10 * step(.5, fract(vW.y * 9. - uTime * .8)); gl_FragColor = vec4(uC * a * uA * fogAt(vW).a, 0.); }` })]; };
 export const trafficMat = () => material({ defines: { INST: 1 }, uniforms: uniformsFor(), vs: TRAFFIC_VS, fs: CAR_FS });
 export const trafficShade = () => { const m = material({ defines: { INST: 1 }, vs: TRAFFIC_VS, fs: 'void main() { gl_FragColor = vec4(1.); }' }); m.side = THREE.DoubleSide; return m; };

@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Rainline</title>
-<meta name="claude:search" content="Rainline, an open-world 3D driving game set in a rainy neon city at night. Pick from four cars, choose the weather, drift through three districts, race a timed lap over the long bridge, or play a slow movie tour of the city. Runs in the browser; the cars, city and sound are all made with code.">
+<meta name="claude:search" content="Rainline, an open-world 3D driving game set in a rainy neon city at night. Choose the weather, drift through three districts, finish six quests, race three drivers round the river, beat your own ghost on a timed lap, and unlock four cars and special paints. A movie tour shows the whole city. Runs in the browser; the cars, city and sound are all made with code.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="description" content="Drive a rainy neon city at night. Four cars, three districts, drifts and a timed lap. Plays in your browser, on a computer or a phone.">
+<meta name="description" content="Drive a rainy neon city at night. Six quests, a race against three drivers, four cars to unlock and a timed lap. Plays in your browser, on a computer or a phone.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Rainline">
-<meta property="og:description" content="Drive a rainy neon city at night. Four cars, three districts, drifts and a timed lap. Plays in your browser, on a computer or a phone.">
+<meta property="og:description" content="Drive a rainy neon city at night. Six quests, a race against three drivers, four cars to unlock and a timed lap. Plays in your browser, on a computer or a phone.">
 <meta property="og:url" content="https://ricezeng.github.io/rainline/">
 <meta property="og:image" content="https://ricezeng.github.io/rainline/preview.jpg">
 <meta property="og:image:width" content="1200">
@@ -26,28 +26,35 @@
 
 <main id="menu" hidden>
   <canvas class="logo" width="1120" height="200" role="img" aria-label="Rainline"></canvas>
+  <p id="purse"><span>Cars</span><b>0 points</b></p>
   <section id="garage" aria-label="Cars"></section>
   <p id="note"></p>
   <dl id="stats"></dl>
   <section class="row" aria-label="Paint"><h2>Paint</h2><div id="paints"></div></section>
   <section class="row" aria-label="Weather"><h2>Weather</h2><div id="skies"></div></section>
-  <div class="go"><button id="drive" class="main">Drive</button><button id="tour">Movie tour</button></div>
-  <div class="small"><button id="b-sound">Sound on</button><button id="b-gfx">Graphics: high</button><button id="b-keys">Keys</button></div>
+  <div class="go"><button id="drive" class="main">Drive</button><button id="b-quests">Quests</button><button id="b-race">Race</button></div>
+  <div class="small"><button id="b-records">Records</button><button id="b-save">Save</button><button id="tour">Movie tour</button><button id="b-sound">Sound on</button><button id="b-gfx">Graphics: high</button><button id="b-keys">Keys</button></div>
 </main>
 
 <div id="hud" hidden>
   <canvas id="map" aria-label="Small map"></canvas><canvas id="dial" aria-label="Speed dial"></canvas>
-  <div id="score"><b>0</b><span>drift points</span><i></i></div>
+  <div id="score"><b>0</b><span>points</span><i></i></div>
   <div id="lap"><b></b><span></span></div><div id="drift"><b></b><span></span></div>
   <div id="tip" role="status"></div>
   <div id="touch"><div id="t-steer"><i></i></div><button id="t-cam">View</button><button id="t-pause">Menu</button><button id="t-hand">Slide</button><button id="t-brake">Brake</button><button id="t-gas">Go</button></div>
 </div>
 <div id="toast" role="status"></div><div id="fps" hidden></div>
 
-<div id="pause" hidden><div class="card"><h1>Paused</h1><button id="p-go" class="main">Keep driving</button><button id="p-reset">Back to the start</button><button id="p-menu">Change car or weather</button><button id="p-sound">Sound on</button><button id="p-gfx">Graphics: high</button>
+<div id="pause" hidden><div class="card"><h1>Paused</h1><button id="p-go" class="main">Keep driving</button><button id="p-again">Start again</button><button id="p-leave">Leave the quest</button><button id="p-quests">Quests</button><button id="p-records">Records</button><button id="p-road">Back on the road</button><button id="p-reset">Back to the start</button><button id="p-menu">Change car or weather</button><button id="p-sound">Sound on</button><button id="p-gfx">Graphics: high</button>
   <table id="keys"><tbody>
-    <tr><th>W / ↑</th><td>Accelerate</td><th>C</th><td>Next camera</td></tr><tr><th>S / ↓</th><td>Brake, then reverse</td><th>B</th><td>Look back</td></tr><tr><th>A D / ← →</th><td>Steer</td><th>R</th><td>Back on the road</td></tr><tr><th>Space</th><td>Handbrake, starts a slide</td><th>N</th><td>Next weather</td></tr><tr><th>T</th><td>Movie tour of the city</td><th>M</th><td>Sound on or off</td></tr><tr><th>Esc / P</th><td>Pause</td><th>F</th><td>Show frames per second</td></tr><tr><th>L</th><td>Lights on or off</td><th>1 to 4</th><td>Behind, hood, inside, movie</td></tr>
+    <tr><th>W / ↑</th><td>Accelerate</td><th>C</th><td>Next camera</td></tr><tr><th>S / ↓</th><td>Brake, then reverse</td><th>B</th><td>Look back</td></tr><tr><th>A D / ← →</th><td>Steer</td><th>R</th><td>Back on the road</td></tr><tr><th>Space</th><td>Handbrake, starts a slide</td><th>N</th><td>Next weather</td></tr><tr><th>T</th><td>Movie tour of the city</td><th>M</th><td>Sound on or off</td></tr><tr><th>Esc / P</th><td>Pause</td><th>F</th><td>Show frames per second</td></tr><tr><th>L</th><td>Lights on or off</td><th>1 to 4</th><td>Behind, hood, inside, movie</td></tr><tr><th>Q</th><td>Quests</td></tr>
   </tbody></table></div></div>
+
+<div id="done" hidden role="dialog" aria-label="Result"><div class="card" id="result"></div></div>
+<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="Quests, records and save"><div class="card">
+  <header><div id="tabs"><button data-t="quests">Quests</button><button data-t="records">Records</button><button data-t="save">Save</button></div><b id="s-purse"></b><button id="s-close">Close</button></header>
+  <div id="page"></div>
+</div></div>
 <noscript>This game needs JavaScript.</noscript>
 <script>
 // if anything fails before the menu appears, say so instead of waiting for ever

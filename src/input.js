@@ -1,12 +1,12 @@
 // Keyboard, gamepad and touch, boiled down to steer / gas / brake / handbrake plus named presses.
 import { clamp, damp } from './util.js';
 const MAP = { ArrowUp: 'gas', KeyW: 'gas', ArrowDown: 'brake', KeyS: 'brake', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'hand' };
-const PRESS = { KeyC: 'camera', KeyR: 'reset', KeyT: 'tour', KeyM: 'sound', KeyF: 'fps', KeyH: 'keys', KeyN: 'weather', KeyL: 'lights', Escape: 'pause', KeyP: 'pause', Enter: 'enter', Digit1: 'cam0', Digit2: 'cam1', Digit3: 'cam2', Digit4: 'cam3' };
+const PRESS = { KeyC: 'camera', KeyR: 'reset', KeyT: 'tour', KeyM: 'sound', KeyF: 'fps', KeyH: 'keys', KeyN: 'weather', KeyL: 'lights', KeyQ: 'quests', Escape: 'pause', KeyP: 'pause', Enter: 'enter', Digit1: 'cam0', Digit2: 'cam1', Digit3: 'cam2', Digit4: 'cam3' };
 let padsOk = true; const pads = () => { if (!padsOk) return []; try { return [...(navigator.getGamepads?.() || [])]; } catch { padsOk = false; return []; } }; // some embedded pages forbid gamepads
 export class Input {
   constructor(on) {
     this.k = {}; this.state = { steer: 0, gas: 0, brake: 0, hand: false, back: false }; this.on = on; this.touch = { steer: 0, gas: 0, brake: 0, hand: false, used: false }; this.pad = {};
-    addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey) return; const a = MAP[e.code]; if (a) { this.k[e.code] = a; if (e.target === document.body || !e.target.closest?.('button,select,input')) e.preventDefault(); } if (e.code === 'KeyB') this.state.back = true; if (PRESS[e.code] && !e.repeat && !(e.code === 'Enter' && e.target.closest?.('button'))) on(PRESS[e.code], e); });
+    addEventListener('keydown', e => { if (e.metaKey || e.ctrlKey || e.altKey || e.code !== 'Escape' && e.target.closest?.('input')) return; /* typing a name or a code is not driving */ const a = MAP[e.code]; if (a) { this.k[e.code] = a; if (e.target === document.body || !e.target.closest?.('button,select,input')) e.preventDefault(); } if (e.code === 'KeyB') this.state.back = true; if (PRESS[e.code] && !e.repeat && !(e.code === 'Enter' && e.target.closest?.('button'))) on(PRESS[e.code], e); });
     addEventListener('keyup', e => { delete this.k[e.code]; if (e.code === 'KeyB') this.state.back = false; }); addEventListener('blur', () => { this.k = {}; this.state.back = false; });
   }
   update(dt) {

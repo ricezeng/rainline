@@ -12,14 +12,17 @@ const PAINT = [[.40, .41, .43], [.20, .21, .23], [.03, .03, .035], [.03, .06, .1
 const along = v => v.pts || (v.pts = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => { const t = i / 8, u = 1 - t; return [u * u * v.p[0] + 2 * u * t * v.c[0] + t * t * v.q[0], u * u * v.p[1] + 2 * u * t * v.c[1] + t * t * v.q[1]]; }));
 const meet = (a, b) => { for (const p of along(a)) for (const q of along(b)) { const x = p[0] - q[0], z = p[1] - q[1]; if (x * x + z * z < 7.3) return true; } return false; };
 export class Traffic {
-  constructor(scene, city, n, halos) { Object.assign(this, { scene, city, n, cap: n, halos, cars: [], list: [], R: rng(5), time: 0 }); this.lanes = new Map(); }
+  constructor(scene, city, n, halos) { Object.assign(this, { scene, city, n, cap: n, halos, cars: [], list: [], extra: [], thin: 1, R: rng(5), time: 0 }); this.lanes = new Map(); } // extra: cars that drive themselves but are drawn here. thin: share of the usual traffic
   async init() {
-    const mat = trafficMat(), sh = trafficShade(); this.models = await Promise.all(['sedan', 'hatch', 'van'].map(trafficModel));
-    this.models.forEach(m => { const cap = this.n; m.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE, 1); m.buf.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC'].forEach((k, i) => m.g.setAttribute(k, new THREE.InterleavedBufferAttribute(m.buf, 4, i * 4))); m.g.instanceCount = 0; const a = new THREE.Mesh(m.g, mat), b = new THREE.Mesh(m.g, sh); a.frustumCulled = b.frustumCulled = false; a.layers.disableAll(); a.layers.enable(0); a.layers.enable(1); b.layers.set(3); this.scene.add(a, b); m.mesh = a; m.shade = b; m.hl = m.meta.len / 2; m.hw = (m.meta.trackF + .24) / 2; });
+    const mat = trafficMat(), sh = trafficShade(); this.models = await Promise.all(['sedan', 'hatch', 'van'].map(n => trafficModel(n)));
+    this.mats = [mat, sh]; this.models.forEach(m => this.ready(m, this.n));
     // soft pools of headlamp and tail lamp light on the road
-    const b = new Build(), k = [[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, y]) => b.vert([0, 0, 0], [x, 0, y], [0, 1, 0], [0, 0, 0], 0)); b.i.push(k[0], k[2], k[1], k[0], k[3], k[2]); const g = this.pg = b.geo(), cap = this.n * 2; this.pb = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE, 1); this.pb.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC'].forEach((q, i) => g.setAttribute(q, new THREE.InterleavedBufferAttribute(this.pb, 4, i * 4)));
+    const b = new Build(), k = [[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, y]) => b.vert([0, 0, 0], [x, 0, y], [0, 1, 0], [0, 0, 0], 0)); b.i.push(k[0], k[2], k[1], k[0], k[3], k[2]); const g = this.pg = b.geo(), cap = (this.n + 8) * 2; this.pb = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE, 1); this.pb.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC'].forEach((q, i) => g.setAttribute(q, new THREE.InterleavedBufferAttribute(this.pb, 4, i * 4)));
     const pm = material({ add: true, transparent: true, offset: -3, side: THREE.DoubleSide, vs: VS_INST + `varying vec2 vU; varying vec3 vC, vW; void main() { vU = aOff.xz; vC = iC.rgb; vW = turn(vec3(aOff.x * iB.x * (1. + aOff.z * .9), 0., aOff.z * iB.z), iA.w) + iA.xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }`, fs: `varying vec2 vU; varying vec3 vC, vW; void main() { float a = exp(-vU.x * vU.x * 4.) * smoothstep(0., .12, vU.y) * pow(1. - clamp(vU.y, 0., 1.), 1.6); vec4 f = fogAt(vW); gl_FragColor = vec4(vC * a * f.a * (.75 + .5 * vn(vW.xz * 1.7)) * uFx, 0.); }` }); const p = new THREE.Mesh(g, pm); p.frustumCulled = false; p.layers.set(0); p.renderOrder = 12; this.scene.add(p); this.pm = p; return this;
   }
+  ready(m, cap) { m.buf = new THREE.InstancedInterleavedBuffer(new Float32Array(cap * STRIDE), STRIDE, 1); m.buf.setUsage(THREE.DynamicDrawUsage); ['iA', 'iB', 'iC'].forEach((k, i) => m.g.setAttribute(k, new THREE.InterleavedBufferAttribute(m.buf, 4, i * 4))); m.g.instanceCount = 0; const a = new THREE.Mesh(m.g, this.mats[0]), b = new THREE.Mesh(m.g, this.mats[1]); a.frustumCulled = b.frustumCulled = false; a.layers.disableAll(); a.layers.enable(0); a.layers.enable(1); b.layers.set(3); this.scene.add(a, b); m.mesh = a; m.shade = b; m.hl = m.meta.len / 2; m.hw = (m.meta.trackF + .24) / 2; return m; }
+  // another kind of car to draw, for the rivals
+  async adopt(name, skip) { const m = this.ready(await trafficModel(name, skip), 2); this.models.push(m); return this.models.length - 1; }
   // a lane: position on it, its direction and length
   lane(e, dir, i) {
     const key = e.id * 16 + (dir > 0 ? 8 : 0) + i; let L = this.lanes.get(key); if (L) return L; const dx = e.dx * dir, dz = e.dz * dir, o = (e.lanes > 1 ? .14 : 0) + e.lw * (i + .5) - (e.lanes === 1 ? .12 : 0), t0 = dir > 0 ? e.ta : e.tb, t1 = dir > 0 ? e.tb : e.ta, ox = dir > 0 ? e.x : e.x + e.dx * e.len, oz = dir > 0 ? e.z : e.z + e.dz * e.len;
@@ -47,10 +50,10 @@ export class Traffic {
   leave(c) { c.res = false; if (c.lane) { const k = c.lane.cars.indexOf(c); if (k >= 0) c.lane.cars.splice(k, 1); } }
   fill(px, pz, r0 = 45) { while (this.cars.length < this.n) { const c = { id: this.cars.length, m: this.R() < .46 ? 0 : this.R() < .62 ? 1 : 2, paint: PAINT[Math.floor(this.R() * PAINT.length)], seed: this.R() }; if (!this.spawn(c, px, pz, r0, 330)) break; this.cars.push(c); } }
 
-  refill(x, z) { this.cars.forEach(c => { c.off = false; if (!this.spawn(c, x, z, 35, 330) && !c.lane) this.park(c); }); this.fill(x, z, 35); }
+  refill(x, z, r0 = 35) { const most = this.cap * this.thin; this.cars.forEach(c => { c.off = false; if (c.id >= most || !this.spawn(c, x, z, r0, 330) && (r0 > 35 || !c.lane)) this.park(c); }); this.fill(x, z, r0); }
   park(c) { this.leave(c); Object.assign(c, { lane: null, cv: null, off: true, x: 1e6, z: 1e6, d: 1e6, v: 0, free: 0 }); } // out of the world until there is room for it again
   update(dt, time, me, cam) {
-    this.time = time; const fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), px = me.x, pz = me.z; let moved = 0, best = null, bd = 1e9; const most = this.cap * [1, 1, .62][this.city.district(px, pz)];
+    this.time = time; const fx = Math.sin(me.yaw), fz = Math.cos(me.yaw), px = me.x, pz = me.z; let moved = 0, best = null, bd = 1e9; const most = this.cap * this.thin * [1, 1, .62][this.city.district(px, pz)];
     for (const c of this.cars) {
       if (!c.lane && c.free <= 0 && !c.off) this.park(c);
       if (c.off) { if (c.id < most && moved < 2 && this.spawn(c, px, pz, 170, 330, fx, fz)) { c.off = false; moved++; } else continue; }
@@ -97,7 +100,7 @@ export class Traffic {
   }
   draw(cam) {
     const cnt = this.models.map(() => 0); let p = 0; const PB = this.pb.array, cx = cam.position.x, cz = cam.position.z, F = new THREE.Vector3(); cam.getWorldDirection(F);
-    for (const c of this.cars) {
+    for (const c of this.extra.length ? [...this.cars, ...this.extra] : this.cars) {
       const M = this.models[c.m], dx = c.x - cx, dz = c.z - cz, d = Math.hypot(dx, dz); if (d > 300 || d > 12 && (dx * F.x + dz * F.z) / d < .25 * Math.hypot(F.x, F.z) - .1) continue; const k = cnt[c.m]++ * STRIDE, A = M.buf.array, sn = Math.sin(c.yaw), cs = Math.cos(c.yaw);
       A[k] = c.x; A[k + 1] = c.y; A[k + 2] = c.z; A[k + 3] = c.yaw; A[k + 4] = c.paint[0]; A[k + 5] = c.paint[1]; A[k + 6] = c.paint[2]; A[k + 7] = c.br; A[k + 8] = c.spin % 6.28318; A[k + 9] = c.steer; A[k + 10] = c.ind === 2 ? (Math.floor(this.time * 1.5) % 2 ? 1 : -1) : c.ind; A[k + 11] = c.dip;
       if (d < 130) { const f = M.hl - .2; const put = (z, w, l, r, g, b, rot) => { const j = p++ * STRIDE; PB[j] = c.x + sn * z; PB[j + 1] = c.y + .025; PB[j + 2] = c.z + cs * z; PB[j + 3] = rot; PB[j + 4] = w; PB[j + 5] = 1; PB[j + 6] = l; PB[j + 7] = 0; PB[j + 8] = r; PB[j + 9] = g; PB[j + 10] = b; PB[j + 11] = 0; }; put(f, 1.5, 15, .17, .16, .14, c.yaw); put(-f, 1.1, 4.5, .10 + .22 * c.br, .002, .008, c.yaw + Math.PI); }
